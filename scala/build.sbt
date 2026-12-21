@@ -36,5 +36,3 @@ watchStartMessage := ((a, b, c) => None)
 
 Global / onChangedBuildSource := ReloadOnSourceChanges
 Compile / run / fork := true
-
-connectInput / run := true
