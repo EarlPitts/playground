@@ -45,8 +45,19 @@ def variance(ns: List[Double]): Option[Double] =
 
 object Option:
   def sequence[A](as: List[Option[A]]): Option[List[A]] =
-    as.foldRight(Some(Nil))((oa, ol) => map2(oa, ol)(_ :: _))
+    as.foldRight(Some(Nil))((oa, ol) =>
+      map2(oa, ol)(_ :: _)
+    )
 
+  def traverse[A, B](
+      as: List[Option[A]]
+  )(f: A => B): Option[List[B]] =
+    as.foldRight(Some(Nil))((oa, ol) =>
+      map2(oa, ol)((a, l) => f(a) :: l)
+    )
+
+  def sequence2[A](as: List[Option[A]]): Option[List[A]] =
+    traverse(as)(identity)
 
 case class Employee(
     name: String,
@@ -116,8 +127,113 @@ def map2[A, B, C](a: Option[A], b: Option[B])(
 ): Option[C] =
   a.flatMap(a => b.map(b => f(a, b)))
 
+def map22[A, B, C](oa: Option[A], ob: Option[B])(
+    f: (A, B) => C
+): Option[C] = for
+  a <- oa
+  b <- ob
+yield f(a, b)
+
 map2(Some(1), None: Option[Int])(_ + _)
 map2(None: Option[Int], Some(3))(_ + _)
 map2(Some(1), Some(3))(_ + _)
 
 sequence(List(Some(3), Some(4)))
+
+enum Either[+E, +A]:
+  case Left(value: E)
+  case Right(value: A)
+
+  def map[B](f: A => B): Either[E, B] = this match
+    case Left(e)  => Left(e)
+    case Right(a) => Right(f(a))
+
+  def flatMap[EE >: E, B](
+      f: A => Either[EE, B]
+  ): Either[EE, B] = this match
+    case Left(e)  => Left(e)
+    case Right(a) => f(a)
+
+  def orElse[EE >: E, B >: A](
+      b: Either[EE, B]
+  ): Either[EE, B] = this match
+    case Left(_)  => b
+    case Right(a) => Right(a)
+
+  def map2[EE >: E, B, C](b: Either[EE, B])(
+      f: (A, B) => C
+  ): Either[EE, C] =
+    this.flatMap(a => b.map(b => f(a, b)))
+
+object Either:
+  def sequence[E, A](
+      as: List[Either[E, A]]
+  ): Either[E, List[A]] =
+    traverse(as)(identity)
+
+  def traverse[E, A, B](
+      as: List[A]
+  )(f: A => Either[E, B]): Either[E, List[B]] =
+    as.foldRight(Right(Nil))((a, b) => f(a).map2(b)(_ :: _))
+
+  def map2Both[E, A, B, C](
+      a: Either[E, A],
+      b: Either[E, B],
+      f: (A, B) => C
+  ): Either[List[E], C] = (a, b) match
+    case (Left(e1), Left(e2)) => Left(List(e1, e2))
+    case (Left(e), _)         => Left(List(e))
+    case (_, Left(e))         => Left(List(e))
+    case (Right(a), Right(b)) => Right(f(a, b))
+
+import Either.*
+
+def safeDiv(n: Int, m: Int): Either[Throwable, Int] =
+  try Right(n / m)
+  catch case e => Left(e)
+
+safeDiv(1, 3)
+
+import scala.util.control.NonFatal
+
+def catchNonFatal[A](a: => A): Either[Throwable, A] =
+  try Right(a)
+  catch case NonFatal(e) => Left(e)
+
+catchNonFatal(3 / 0)
+
+Either.sequence(List(Left("a"), Left("b"), Right(3)))
+
+Either.traverse(List(2, 3, 4))(x =>
+  if x > 3 then Left("too big") else Right(x + 1)
+)
+
+case class Name private (value: String)
+object Name:
+  def apply(name: String): Either[String, Name] =
+    if name == "" || name == null
+    then Left("Name empty")
+    else Right(new Name(name))
+
+case class Age private (value: Int)
+object Age:
+  def apply(age: Int): Either[String, Age] =
+    if age < 0
+    then Left("Age out of range")
+    else Right(new Age(age))
+
+case class Person(name: Name, age: Age)
+object Person:
+  def make(name: String, age: Int): Either[String, Person] =
+    Name(name).map2(Age(age))(Person.apply)
+
+  def makeBoth(
+      name: String,
+      age: Int
+  ): Either[List[String], Person] =
+    map2Both(Name(name), Age(age), Person.apply)
+
+Person.make("Pal", -1)
+Person.makeBoth("", -1)
+
+Either.map2Both(Right(2), Right(3), _ + _)
