@@ -1,3 +1,5 @@
+import scala.util.control.NonFatal
+
 def failingFn(i: Int): Int =
   val y: Int = throw Exception("fail!")
   try
@@ -176,15 +178,9 @@ object Either:
   )(f: A => Either[E, B]): Either[E, List[B]] =
     as.foldRight(Right(Nil))((a, b) => f(a).map2(b)(_ :: _))
 
-  def map2Both[E, A, B, C](
-      a: Either[E, A],
-      b: Either[E, B],
-      f: (A, B) => C
-  ): Either[List[E], C] = (a, b) match
-    case (Left(e1), Left(e2)) => Left(List(e1, e2))
-    case (Left(e), _)         => Left(List(e))
-    case (_, Left(e))         => Left(List(e))
-    case (Right(a), Right(b)) => Right(f(a, b))
+  def catchNonFatal[A](a: => A): Either[Throwable, A] =
+    try Right(a)
+    catch case NonFatal(e) => Left(e)
 
 import Either.*
 
@@ -193,12 +189,6 @@ def safeDiv(n: Int, m: Int): Either[Throwable, Int] =
   catch case e => Left(e)
 
 safeDiv(1, 3)
-
-import scala.util.control.NonFatal
-
-def catchNonFatal[A](a: => A): Either[Throwable, A] =
-  try Right(a)
-  catch case NonFatal(e) => Left(e)
 
 catchNonFatal(3 / 0)
 
@@ -230,10 +220,59 @@ object Person:
   def makeBoth(
       name: String,
       age: Int
-  ): Either[List[String], Person] =
-    map2Both(Name(name), Age(age), Person.apply)
+  ): Either[String, Person] =
+    Name(name).map2(Age(age))(Person.apply)
 
 Person.make("Pal", -1)
 Person.makeBoth("", -1)
 
-Either.map2Both(Right(2), Right(3), _ + _)
+def parseInsuranceRateForm(
+    age: String,
+    numOfTickets: String
+): Either[Throwable, InsuranceRateForm] =
+  for
+    age <- Either.catchNonFatal(age.toInt)
+    tickets <- Either.catchNonFatal(numOfTickets.toInt)
+  yield InsuranceRateForm(age, tickets)
+
+import cats.*
+import cats.Semigroup.*
+
+enum Validated[+E, +A]:
+  case Valid(get: A)
+  case Invalid(errors: E)
+
+  def toEither: Either[E, A] = this match
+    case Valid(a)    => Right(a)
+    case Invalid(es) => Left(es)
+
+  def map[B](f: A => B): Validated[E, B] = this match
+    case Invalid(es) => Invalid(es)
+    case Valid(a)    => Valid(f(a))
+
+  def map2[EE >: E: Semigroup, B, C](b: Validated[EE, B])(
+      f: (A, B) => C
+  ): Validated[EE, C] = (this, b) match
+    case (Invalid(es1), Invalid(es2)) =>
+      Invalid(combine(es1,es2))
+    case (Valid(a), Valid(b)) => Valid(f(a, b))
+    case (Invalid(es), _)     => Invalid(es)
+    case (_, Invalid(es))     => Invalid(es)
+
+object Validated:
+  def fromEither[E, A](e: Either[E, A]): Validated[E, A] =
+    e match
+      case Right(a) => Valid(a)
+      case Left(es) => Invalid(es)
+
+  def traverse[E: Semigroup, A, B](as: List[A])(
+      f: A => Validated[E, B]
+  ): Validated[E, List[B]] =
+    as.foldRight(Valid(Nil))((a, b) =>
+      f(a).map2(b)(_ :: _)
+    )
+
+  def sequence[E: Semigroup, A](
+      as: List[Validated[E, A]]
+  ): Validated[E, List[A]] =
+    traverse(as)(identity)
