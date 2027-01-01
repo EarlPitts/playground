@@ -23,9 +23,13 @@ enum LazyList[+A]:
     case Empty        => Nil
     case Cons(hd, tl) => hd() :: tl().force
 
-  def headOption: Option[A] = this match
-    case Empty       => None
-    case Cons(hd, _) => Some(hd())
+  // def headOption: Option[A] = this match
+  //   case Empty       => None
+  //   case Cons(hd, _) => Some(hd())
+
+  def tail: LazyList[A] = this match
+    case Cons(_, tl) => tl()
+    case _           => empty
 
   def drop(n: Int): LazyList[A] = this match
     case Empty => Empty
@@ -39,10 +43,59 @@ enum LazyList[+A]:
     case Cons(hd, tl) =>
       if n == 0
       then Empty
-      else Cons(hd, () => tl().take(n-1))
+      else Cons(hd, () => tl().take(n - 1))
 
-  def takeWhile(p: A => Boolean): LazyList[A] = this match
-    case Cons(hd, tl) if p(hd()) => cons(hd(), tl().takeWhile(p))
+  // def takeWhile(p: A => Boolean): LazyList[A] = this match
+  //   case Cons(hd, tl) if p(hd()) => cons(hd(), tl().takeWhile(p))
+  //   case _ => empty
+
+  def takeWhile(p: A => Boolean): LazyList[A] =
+    this.foldRight(empty)((a, b) =>
+      if p(a)
+      then cons(a, b)
+      else empty
+    )
+
+  def foldRight[B](z: => B)(f: (A, => B) => B): B =
+    this match
+      case Empty        => z
+      case Cons(hd, tl) => f(hd(), tl().foldRight(z)(f))
+
+  def headOption: Option[A] =
+    this.foldRight(None)((a, _) => Some(a))
+
+  def map[B](f: A => B): LazyList[B] =
+    this.foldRight(empty)((a, b) => cons(f(a), b))
+
+  def filter(p: A => Boolean): LazyList[A] =
+    this.foldRight(empty)((a, b) =>
+      if p(a) then cons(a, b) else b
+    )
+
+  def append[AA >: A](l: => LazyList[AA]): LazyList[AA] =
+    this.foldRight(l)(cons)
+
+  def flatMap[B](f: A => LazyList[B]): LazyList[B] =
+    this.foldRight(empty)((a, b) => f(a).append(b))
+
+  // def exists(p: A => Boolean): Boolean = this match
+  //   case Cons(hd, tl) => p(hd()) || tl().exists(p)
+  //   case _ => false
+
+  def exists(p: A => Boolean): Boolean =
+    this.foldRight(false)((a, b) => p(a) || b)
+
+  def forAll(p: A => Boolean): Boolean =
+    this.foldRight(true)((a, b) => p(a) && b)
+
+  def find(p: A => Boolean): Option[A] =
+    this.filter(p).headOption
+
+  def zipWith[AA >: A](f: (AA, AA) => AA)(
+      l: LazyList[AA]
+  ): LazyList[AA] = (this, l) match
+    case (Cons(hd, tl), Cons(hd2, tl2)) =>
+      cons(f(hd(), hd2()), tl().zipWith(f)(tl2()))
     case _ => empty
 
 object LazyList:
@@ -58,11 +111,41 @@ object LazyList:
     then empty
     else cons(as.head, apply(as.tail*))
 
+  def continually[A](a: A): LazyList[A] =
+    cons(a, continually(a))
+
+  def from(n: Int): LazyList[Int] =
+    cons(n, from(n + 1))
+
 val l = LazyList(1, 2, 3, 4, 5)
 l.force
 
 l.headOption
+LazyList.empty.headOption
 
 l.drop(3).force
 l.take(3).force
 l.takeWhile(_ <= 3).force
+
+l.map(_ + 1).force
+l.filter(_ % 2 == 0).force
+
+l.flatMap(LazyList(_, 0)).force
+l.append(l).force
+
+LazyList.continually(1).take(100).force
+LazyList.from(1).take(100).force
+
+val fibs: LazyList[Int] = LazyList.cons(
+  0,
+  LazyList.cons(1, fibs.zipWith(_ + _)(fibs.tail))
+)
+
+fibs.take(10).force
+
+val fibs2: LazyList[Int] =
+  def go(current: Int, next: Int): LazyList[Int] =
+    LazyList.cons(current, go(next, current + next))
+  go(0, 1)
+
+fibs2.take(10).force
