@@ -111,11 +111,24 @@ object LazyList:
     then empty
     else cons(as.head, apply(as.tail*))
 
+  // def continually[A](a: A): LazyList[A] =
+  //   cons(a, continually(a))
+
+  // def from(n: Int): LazyList[Int] =
+  //   cons(n, from(n + 1))
+
+  def unfold[A, S](state: S)(
+      f: S => Option[(A, S)]
+  ): LazyList[A] =
+    f(state) match
+      case None         => empty
+      case Some((a, s)) => cons(a, unfold(s)(f))
+
   def continually[A](a: A): LazyList[A] =
-    cons(a, continually(a))
+    unfold(())(_ => Some(a, ()))
 
   def from(n: Int): LazyList[Int] =
-    cons(n, from(n + 1))
+    unfold(n)(n => Some(n, n + 1))
 
 val l = LazyList(1, 2, 3, 4, 5)
 l.force
@@ -149,3 +162,10 @@ val fibs2: LazyList[Int] =
   go(0, 1)
 
 fibs2.take(10).force
+
+val fibsCorecursive =
+  LazyList.unfold((0, 1))((curr, next) =>
+    Some((curr, (next, curr + next)))
+  )
+
+fibsCorecursive.take(10).force
