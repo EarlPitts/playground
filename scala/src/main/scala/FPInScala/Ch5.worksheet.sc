@@ -27,9 +27,9 @@ enum LazyList[+A]:
   //   case Empty       => None
   //   case Cons(hd, _) => Some(hd())
 
-  def tail: LazyList[A] = this match
-    case Cons(_, tl) => tl()
-    case _           => empty
+  // def tail: LazyList[A] = this match
+  //   case Cons(_, tl) => tl()
+  //   case _           => empty
 
   def drop(n: Int): LazyList[A] = this match
     case Empty => Empty
@@ -38,23 +38,25 @@ enum LazyList[+A]:
       then Cons(hd, tl)
       else tl().drop(n - 1)
 
-  def take(n: Int): LazyList[A] = this match
-    case Empty => Empty
-    case Cons(hd, tl) =>
-      if n == 0
-      then Empty
-      else Cons(hd, () => tl().take(n - 1))
+  def tail: LazyList[A] = this.drop(1)
+
+  // def take(n: Int): LazyList[A] = this match
+  //   case Empty => Empty
+  //   case Cons(hd, tl) =>
+  //     if n == 0
+  //     then Empty
+  //     else Cons(hd, () => tl().take(n - 1))
 
   // def takeWhile(p: A => Boolean): LazyList[A] = this match
   //   case Cons(hd, tl) if p(hd()) => cons(hd(), tl().takeWhile(p))
   //   case _ => empty
 
-  def takeWhile(p: A => Boolean): LazyList[A] =
-    this.foldRight(empty)((a, b) =>
-      if p(a)
-      then cons(a, b)
-      else empty
-    )
+  // def takeWhile(p: A => Boolean): LazyList[A] =
+  //   this.foldRight(empty)((a, b) =>
+  //     if p(a)
+  //     then cons(a, b)
+  //     else empty
+  //   )
 
   def foldRight[B](z: => B)(f: (A, => B) => B): B =
     this match
@@ -64,8 +66,8 @@ enum LazyList[+A]:
   def headOption: Option[A] =
     this.foldRight(None)((a, _) => Some(a))
 
-  def map[B](f: A => B): LazyList[B] =
-    this.foldRight(empty)((a, b) => cons(f(a), b))
+  // def map[B](f: A => B): LazyList[B] =
+  //   this.foldRight(empty)((a, b) => cons(f(a), b))
 
   def filter(p: A => Boolean): LazyList[A] =
     this.foldRight(empty)((a, b) =>
@@ -91,12 +93,65 @@ enum LazyList[+A]:
   def find(p: A => Boolean): Option[A] =
     this.filter(p).headOption
 
+  // def zipWith[AA >: A](f: (AA, AA) => AA)(
+  //     l: LazyList[AA]
+  // ): LazyList[AA] = (this, l) match
+  //   case (Cons(hd, tl), Cons(hd2, tl2)) =>
+  //     cons(f(hd(), hd2()), tl().zipWith(f)(tl2()))
+  //   case _ => empty
+
+  def map[B](f: A => B): LazyList[B] =
+    unfold(this):
+      case Empty        => None
+      case Cons(hd, tl) => Some(f(hd()), tl())
+
+  def take(n: Int): LazyList[A] =
+    unfold((this, n)):
+      case (Cons(hd, tl), n) if n > 0 =>
+        Some(hd(), (tl(), n - 1))
+      case _ => None
+
+  def takeWhile(p: A => Boolean): LazyList[A] =
+    unfold(this):
+      case Cons(hd, tl) if p(hd()) => Some(hd(), tl())
+      case _                       => None
+
   def zipWith[AA >: A](f: (AA, AA) => AA)(
       l: LazyList[AA]
-  ): LazyList[AA] = (this, l) match
+  ): LazyList[AA] = unfold((this, l)):
     case (Cons(hd, tl), Cons(hd2, tl2)) =>
-      cons(f(hd(), hd2()), tl().zipWith(f)(tl2()))
-    case _ => empty
+      Some(f(hd(), hd2()), (tl(), tl2()))
+    case _ => None
+
+  def zipAll[B](
+      that: LazyList[B]
+  ): LazyList[(Option[A], Option[B])] =
+    unfold((this, that)):
+      case (Cons(hd, tl), Cons(hd2, tl2)) =>
+        Some((Some(hd()), Some(hd2())), (tl(), tl2()))
+      case (Cons(hd, tl), Empty) =>
+        Some((Some(hd()), None), (tl(), empty))
+      case (Empty, Cons(hd, tl)) =>
+        Some((None, Some(hd())), (empty, tl()))
+      case (Empty, Empty) => None
+
+  def hasSubsequence[AA >: A](l: LazyList[AA]): Boolean =
+    tails.exists(_.startsWith(l))
+
+  def tails: LazyList[LazyList[A]] =
+    unfold(this):
+      case Empty           => None
+      case l @ Cons(_, tl) => Some(l, tl())
+    .append(LazyList(empty))
+
+  def startsWith[A](prefix: LazyList[A]): Boolean =
+    this
+      .zipAll(prefix)
+      .takeWhile:
+        case (_, p) => p.isDefined
+      .forAll:
+        case (Some(a), Some(b)) => a == b
+        case _                  => false
 
 object LazyList:
   def cons[A](hd: => A, tl: => LazyList[A]): LazyList[A] =
@@ -149,12 +204,17 @@ l.append(l).force
 LazyList.continually(1).take(100).force
 LazyList.from(1).take(100).force
 
-val fibs: LazyList[Int] = LazyList.cons(
+def fibs: LazyList[Int] = LazyList.cons(
   0,
   LazyList.cons(1, fibs.zipWith(_ + _)(fibs.tail))
 )
 
-fibs.take(10).force
+l.zipWith(_ + _)(l).take(2).force
+
+val ones = LazyList.continually(1)
+ones.zipWith(_ + _)(ones).take(10).force
+
+// fibs.take(10).force
 
 val fibs2: LazyList[Int] =
   def go(current: Int, next: Int): LazyList[Int] =
@@ -168,4 +228,11 @@ val fibsCorecursive =
     Some((curr, (next, curr + next)))
   )
 
-fibsCorecursive.take(10).force
+fibsCorecursive.take(10).map(_ + 2).force
+
+l.zipAll(LazyList(7, 8)).force
+
+ones.startsWith(LazyList(1, 1, 1, 1))
+
+l.hasSubsequence(l)
+l.tails.map(_.force).force
