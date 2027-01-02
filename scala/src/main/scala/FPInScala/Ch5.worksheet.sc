@@ -138,11 +138,11 @@ enum LazyList[+A]:
   def hasSubsequence[AA >: A](l: LazyList[AA]): Boolean =
     tails.exists(_.startsWith(l))
 
-  def tails: LazyList[LazyList[A]] =
-    unfold(this):
-      case Empty           => None
-      case l @ Cons(_, tl) => Some(l, tl())
-    .append(LazyList(empty))
+  // def tails: LazyList[LazyList[A]] =
+  //   unfold(this):
+  //     case Empty           => None
+  //     case l @ Cons(_, tl) => Some(l, tl())
+  //   .append(LazyList(empty))
 
   def startsWith[A](prefix: LazyList[A]): Boolean =
     this
@@ -152,6 +152,17 @@ enum LazyList[+A]:
       .forAll:
         case (Some(a), Some(b)) => a == b
         case _                  => false
+
+  def scanRight[B](z: B)(
+      f: (A, => B) => B
+  ): LazyList[B] =
+    foldRight(z, LazyList(z)): (a, b0) =>
+      lazy val b1 = b0
+      val b2 = f(a, b1(0))
+      (b2, cons(b2, b1(1)))
+    .apply(1)
+
+  def tails = scanRight(empty)(cons)
 
 object LazyList:
   def cons[A](hd: => A, tl: => LazyList[A]): LazyList[A] =
@@ -235,4 +246,8 @@ l.zipAll(LazyList(7, 8)).force
 ones.startsWith(LazyList(1, 1, 1, 1))
 
 l.hasSubsequence(l)
+l.tails.map(_.force).force
+
+LazyList(1, 2, 3).scanRight(0)(_ + _).force
+
 l.tails.map(_.force).force
